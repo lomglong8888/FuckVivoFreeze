@@ -10,6 +10,11 @@
 
 > 旧版本（1.x）包名为 `com.trae.kelivofreeze`，与当前版本不兼容：升级前请先在 LSPosed 中停用旧模块并卸载旧 APK。
 
+## 测试环境
+
+- 目标设备：vivo V2419A（Android 17 / OriginOS 17，已 root）
+- 运行环境：KernelSU + Zygisk Next + LSPosed 2.2.1
+
 ## 功能
 
 - **应用勾选界面**（Material 风格，自带启动图标，纯平台控件、无 AndroidX）
