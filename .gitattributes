@@ -1,0 +1,2 @@
+# xposed metadata must keep LF line endings
+meta/META-INF/xposed/* text eol=lf

@@ -1,0 +1,7 @@
+name=FuckVivoFreeze
+description=阻止 vivo fast_freezer 冻结所选应用，切到后台也能继续运行
+author=trae
+versionName=2.0
+versionCode=2
+minApiVersion=100
+targetApiVersion=102

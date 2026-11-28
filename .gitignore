@@ -1,0 +1,14 @@
+# build output
+build/
+out/
+gen/
+*.apk
+*.apk.idsig
+*.idsig
+res.zip
+classes-input.jar
+
+# ide
+.vs/
+.idea/
+*.user

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#D0BCFF</color>
+    <color name="primary_dark">#1C1B1F</color>
+    <color name="accent">#D0BCFF</color>
+    <color name="bg">#121212</color>
+    <color name="surface">#1E1B22</color>
+    <color name="text">#E6E1E5</color>
+    <color name="sub">#A8A2AE</color>
+    <color name="track">#49454F</color>
+    <color name="header_bg">#1C1B1F</color>
+    <color name="header_text">#E6E1E5</color>
+    <color name="header_sub">#B3E6E1E5</color>
+    <color name="ripple">#33D0BCFF</color>
+    <color name="navbar">#121212</color>
+</resources>
