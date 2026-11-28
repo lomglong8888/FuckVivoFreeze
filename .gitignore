@@ -8,6 +8,9 @@ gen/
 res.zip
 classes-input.jar
 
+# signing key: generated locally by build.ps1, never committed
+debug.keystore
+
 # ide
 .vs/
 .idea/

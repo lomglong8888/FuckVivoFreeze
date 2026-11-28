@@ -96,9 +96,10 @@ FuckVivoFreeze/
   meta/META-INF/xposed/scope.list     # system
   libs/libxposed-api-102.jar          # libxposed API 102 编译桩
   build.ps1                           # 一键构建脚本
-  debug.keystore                      # 调试签名（pass: android，仅本地安装用）
   .gitignore
 ```
+
+> 签名用的 `debug.keystore` 不入库：首次构建时 `build.ps1` 会自动生成一个（alias `androiddebugkey`，storepass/keypass 均为 `android`）。它只用于本地安装，不是发布密钥。
 
 ## 构建
 
@@ -123,7 +124,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 1. `aapt2 compile` 编译 `res/` → `res.zip`
 2. `aapt2 link --java gen` 链接出 `base.apk`，同时**生成 `R.java`**
 3. `javac -encoding UTF-8` 编译 `src/` + `gen/R.java`
-4. `jar` 打包 → `d8 --min-api 29` 生成 `classes.dex`
+4. `jar` 打包 → `d8 --release --min-api 29` 生成 `classes.dex`（release 模式，剥离调试信息）
 5. 用 `ZipFile` 把 `classes.dex` 与 `meta/META-INF/xposed/*` 注入 `base.apk`
 6. `zipalign -f 4` → `apksigner sign`（debug.keystore，缺失时自动生成）→ `apksigner verify`
 

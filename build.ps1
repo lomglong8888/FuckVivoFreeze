@@ -82,7 +82,7 @@ $classesJar = Join-Path $root "classes-input.jar"
 & "$javaHome\bin\jar.exe" cf $classesJar -C out .
 if ($LASTEXITCODE -ne 0) { throw "jar failed" }
 
-& "$btDir\d8.bat" --min-api 29 --output build $classesJar
+& "$btDir\d8.bat" --release --min-api 29 --output build $classesJar
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 # ---------------------------------------------------------------- package
