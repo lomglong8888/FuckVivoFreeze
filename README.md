@@ -12,7 +12,7 @@
 
 ## 测试环境
 
-- 目标设备：vivo V2419A（Android 17 / OriginOS 17，已 root）
+- 目标设备：vivo V2419A（Android 17 / OriginOS 7，已 root）
 - 运行环境：KernelSU + Zygisk Next + LSPosed 2.2.1
 
 ## 功能
