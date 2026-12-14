@@ -1,16 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- MD3 dark scheme (seed #6750A4) -->
     <color name="primary">#D0BCFF</color>
-    <color name="primary_dark">#1C1B1F</color>
-    <color name="accent">#D0BCFF</color>
-    <color name="bg">#121212</color>
-    <color name="surface">#1E1B22</color>
-    <color name="text">#E6E1E5</color>
-    <color name="sub">#A8A2AE</color>
-    <color name="track">#49454F</color>
-    <color name="header_bg">#1C1B1F</color>
-    <color name="header_text">#E6E1E5</color>
-    <color name="header_sub">#B3E6E1E5</color>
+    <color name="on_primary">#381E72</color>
+    <color name="primary_container">#4F378B</color>
+    <color name="on_primary_container">#EADDFF</color>
+    <color name="search_background">@color/secondary_container</color>
+    <color name="search_hint">#CCC2DC</color>
+    <color name="search_content">@color/on_secondary_container</color>
+    <color name="toggle_active">@color/primary_container</color>
+    <color name="on_toggle_active">@color/on_primary_container</color>
+    <color name="secondary_container">#4A4458</color>
+    <color name="on_secondary_container">#E8DEF8</color>
+
+    <color name="surface">#141218</color>
+    <color name="surface_dim">#141218</color>
+    <color name="surface_container_low">#211F26</color>
+    <color name="surface_container">#211F26</color>
+    <color name="surface_container_high">#2B2930</color>
+    <color name="on_surface">#E6E0E9</color>
+    <color name="on_surface_variant">#CAC4D0</color>
+
+    <color name="outline">#938F99</color>
+    <color name="outline_variant">#49454F</color>
+
+    <color name="error">#F2B8B5</color>
+    <color name="on_error">#601410</color>
+    <color name="error_container">#8C1D18</color>
+    <color name="on_error_container">#F9DEDC</color>
+
+    <color name="bg">@color/surface</color>
+    <color name="text">@color/on_surface</color>
+    <color name="sub">@color/on_surface_variant</color>
+    <color name="track">@color/surface_container_highest</color>
     <color name="ripple">#33D0BCFF</color>
-    <color name="navbar">#121212</color>
+    <color name="navbar">@color/surface</color>
+    <color name="header_bg">@color/surface</color>
+    <color name="header_text">@color/primary</color>
+    <color name="header_sub">@color/on_surface_variant</color>
+    <color name="accent">@color/primary</color>
+    <color name="primary_dark">@color/surface</color>
+    <color name="surface_container_highest">#36343B</color>
 </resources>

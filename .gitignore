@@ -8,8 +8,14 @@ gen/
 res.zip
 classes-input.jar
 
-# signing key: generated locally by build.ps1, never committed
+# 发布产物单独放行（keystore 仍然不入库）
+!FuckVivoFreeze-*-release.apk
+
+# signing material: never committed
 debug.keystore
+*.jks
+*.keystore
+keystore.properties
 
 # ide
 .vs/

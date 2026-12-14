@@ -90,43 +90,77 @@ FuckVivoFreeze/
   res/values/styles.xml               # 浅色主题
   res/values-night/colors.xml         # 深色配色
   res/values-night/styles.xml         # 深色主题
-  res/drawable/ic_launcher.xml        # 图标
+  res/mipmap-anydpi-v26/ic_launcher.xml        # 自适应图标
+  res/drawable/ic_launcher_foreground.xml      # 图标前景（盾牌）
   meta/META-INF/xposed/module.prop    # 模块元数据（name/version/minApi/targetApi）
   meta/META-INF/xposed/java_init.list # 入口类全名
   meta/META-INF/xposed/scope.list     # system
   libs/libxposed-api-102.jar          # libxposed API 102 编译桩
-  build.ps1                           # 一键构建脚本
+  build.sh                            # 一键构建脚本（Linux / macOS）
+  build.ps1                           # 一键构建脚本（Windows）
   .gitignore
 ```
 
-> 签名用的 `debug.keystore` 不入库：首次构建时 `build.ps1` 会自动生成一个（alias `androiddebugkey`，storepass/keypass 均为 `android`）。它只用于本地安装，不是发布密钥。
+> 签名材料一律不入库：`debug.keystore` 由构建脚本首次运行时自动生成；发布用 keystore 与
+> `keystore.properties` 只保存在本地，通过环境变量 `RELEASE_KEYSTORE` / `RELEASE_PROPS` 传给 `build.sh`。
 
 ## 构建
 
 ### 依赖
 
-- JDK 11+（脚本依次尝试 `JAVA_HOME`、Android Studio 自带 JBR 的默认路径）
-- Android SDK（脚本依次尝试 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`%LOCALAPPDATA%\Android\Sdk`）
-  - build-tools：自动取已安装的最高版本
-  - platforms：自动取已安装的最高 API（需包含 `android.jar`）
+- JDK 11+（`javac --source 11`；脚本读取 `JAVA_HOME`，Windows 脚本还会尝试 Android Studio 自带 JBR 的默认路径）
+- Android SDK（`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`）
+  - `build-tools`：提供 `aapt2` / `d8` / `zipalign` / `apksigner`，脚本自动取已安装的最高版本
+  - `platforms`：需包含 `android.jar`，脚本自动取已安装的最高 API
 - libxposed API 102：已随仓库提供 `libs/libxposed-api-102.jar`
 
 ### 一条命令
+
+Windows（PowerShell）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-产物：`.\FuckVivoFreeze.apk`
+Linux / macOS：
 
-### 构建流程（`build.ps1`）
+```bash
+ANDROID_HOME=/path/to/android-sdk JAVA_HOME=/path/to/jdk bash build.sh
+```
+
+产物：`FuckVivoFreeze.apk`（由本地自动生成的 `debug.keystore` 签名，仅供本地安装测试）。
+
+### 发布签名
+
+发布版使用你自己的 keystore。**keystore 与密码文件都不入库**，只放在本地：
+
+```bash
+RELEASE_KEYSTORE=/path/to/release.jks \
+RELEASE_PROPS=/path/to/keystore.properties \
+bash build.sh release
+```
+
+`keystore.properties` 格式（与 `storeFile` 路径无关，脚本只用下面三项）：
+
+```properties
+storePassword=******
+keyAlias=your-key-alias
+keyPassword=******
+```
+
+脚本从 properties 读取密码，并通过 stdin 传给 `apksigner`
+（`--ks-pass stdin --key-pass stdin`），因此密码不会出现在命令行参数或脚本源码里。
+
+产物：`FuckVivoFreeze-release.apk`。
+
+### 构建流程（`build.sh` / `build.ps1`）
 
 1. `aapt2 compile` 编译 `res/` → `res.zip`
 2. `aapt2 link --java gen` 链接出 `base.apk`，同时**生成 `R.java`**
 3. `javac -encoding UTF-8` 编译 `src/` + `gen/R.java`
 4. `jar` 打包 → `d8 --release --min-api 29` 生成 `classes.dex`（release 模式，剥离调试信息）
-5. 用 `ZipFile` 把 `classes.dex` 与 `meta/META-INF/xposed/*` 注入 `base.apk`
-6. `zipalign -f 4` → `apksigner sign`（debug.keystore，缺失时自动生成）→ `apksigner verify`
+5. 把 `classes.dex` 与 `meta/META-INF/xposed/*` 注入 `base.apk`
+6. `zipalign -f 4` → `apksigner sign` → `apksigner verify`
 
 ### 两个容易踩的坑
 
