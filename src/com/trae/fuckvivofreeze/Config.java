@@ -37,7 +37,7 @@ final class Config {
         }
     }
 
-    private static SharedPreferences sp(Context c) {
+    static SharedPreferences sp(Context c) {
         return c.createDeviceProtectedStorageContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -76,6 +76,10 @@ final class Config {
         } catch (Throwable ignored) {
         }
         return out;
+    }
+
+    static synchronized boolean clearLogs(Context c) {
+        return sp(c).edit().remove(KEY_LOGS).commit();
     }
 
     /** 追加一条日志，只保留最近 MAX_LOGS 条。 */

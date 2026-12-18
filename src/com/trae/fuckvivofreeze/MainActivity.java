@@ -1,7 +1,7 @@
 package com.trae.fuckvivofreeze;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Path;
@@ -20,13 +20,10 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -35,9 +32,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowInsets;
-import android.view.inputmethod.EditorInfo;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.CompoundButton;
@@ -50,10 +44,8 @@ import android.widget.ProgressBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -88,7 +80,6 @@ public class MainActivity extends Activity {
 
     private AppAdapter adapter;
     private EditText search;
-    private LinearLayout topBar;
     private TextView emptyView;
     private ListView listView;
     private View loadingView;
@@ -112,32 +103,8 @@ public class MainActivity extends Activity {
         cOutline = getColor(R.color.outline);
         cOutlineVariant = getColor(R.color.outline_variant);
         selected.addAll(Config.loadTargets(this));
-        setupEdgeToEdge();
         setContentView(buildUi());
         loadApps();
-    }
-
-    /**
-     * 横竖屏统一的 edge-to-edge：窗口延伸到系统栏下方，
-     * 系统栏与刘海区域只显示根布局背景色，不承载任何内容。
-     */
-    private void setupEdgeToEdge() {
-        Window window = getWindow();
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false);
-        } else {
-            window.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        }
-        // 系统栏透明，露出根布局的 surface 背景
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 29) {
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
-        }
     }
 
     // ---------------------------------------------------------------- UI
@@ -165,31 +132,19 @@ public class MainActivity extends Activity {
         rootView = root;
 
         // ---- 顶栏：大标题 + 图标按钮（风格参考截图） ----
-        topBar = new LinearLayout(this);
+        LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPaddingRelative(d(20), d(8), d(12), d(8));
 
-        TextView title = new TextView(this);
-        title.setText("防冻器");
-        int titleColor = getColor(R.color.header_text);
-        title.setTextColor(titleColor);
-        title.setAccessibilityHeading(true);
-        title.setMaxLines(1);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setIncludeFontPadding(false);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        title.setTypeface(Typeface.create(Typeface.DEFAULT, 900, false));
-        title.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        topBar.addView(title);
+        HeaderViews header = new HeaderViews(this);
+        topBar.addView(header.title("防冻器"), new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ImageView logButton = iconButton(R.drawable.ic_log, "查看日志", false);
-        logButton.setOnClickListener(v -> showLogs());
+        ImageView logButton = header.iconButton(R.drawable.ic_log, "查看日志", false);
+        logButton.setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
         topBar.addView(logButton, iconLp());
 
-        ImageView sysToggle = iconButton(R.drawable.ic_android, "显示系统应用", false);
+        ImageView sysToggle = header.iconButton(R.drawable.ic_android, "显示系统应用", false);
         sysToggle.setSelected(showSystem);
         sysToggle.setOnClickListener(v -> {
             showSystem = !showSystem;
@@ -199,7 +154,7 @@ public class MainActivity extends Activity {
         topBar.addView(sysToggle, iconLp());
 
         // 刷新：点击转一圈回原位，动画期间重复点击不叠加
-        ImageView refresh = iconButton(R.drawable.ic_refresh, "刷新应用列表", true);
+        ImageView refresh = header.iconButton(R.drawable.ic_refresh, "刷新应用列表", true);
         refresh.setOnClickListener(v -> {
             if (refreshAnimating) {
                 return;
@@ -218,33 +173,7 @@ public class MainActivity extends Activity {
         root.addView(topBar);
 
         // 搜索卡片独立于 ListView，固定在标题下方。
-        search = new EditText(this);
-        search.setHint("搜索应用…");
-        int searchContent = getColor(R.color.search_content);
-        search.setTypeface(Typeface.create(Typeface.DEFAULT, 400, false));
-        search.setHintTextColor(getColor(R.color.search_hint));
-        search.setTextColor(searchContent);
-        search.setHighlightColor((searchContent & 0x00FFFFFF) | 0x33000000);
-        Drawable cursor = search.getTextCursorDrawable();
-        if (cursor != null) {
-            cursor = cursor.mutate();
-            cursor.setTint(searchContent);
-            search.setTextCursorDrawable(cursor);
-        }
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        search.setSingleLine(true);
-        GradientDrawable searchBg = cardBackground();
-        searchBg.setColor(getColor(R.color.search_background));
-        search.setBackground(searchBg);
-        search.setMinimumHeight(d(64));
-        search.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        search.setPaddingRelative(d(12), d(8), d(16), d(8));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        Drawable searchIcon = getDrawable(R.drawable.ic_search).mutate();
-        searchIcon.setTint(cOnSurfaceVariant);
-        searchIcon.setBounds(0, 0, d(24), d(24));
-        search.setCompoundDrawablesRelative(searchIcon, null, null, null);
-        search.setCompoundDrawablePadding(d(12));
+        search = header.search("搜索应用…");
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -263,7 +192,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         int cardGap = d(12);
         // 列表延伸到搜索框圆角下。首行的额外间距随列表滚走。
-        int overlap = d(16);
+        int overlap = d(HeaderViews.SEARCH_RADIUS_DP);
         int listTop = overlap + cardGap;
         search.setOutlineProvider(null);
         search.setTranslationZ(dp(1));
@@ -274,15 +203,12 @@ public class MainActivity extends Activity {
         FrameLayout listWrap = new FrameLayout(this);
         listWrap.setBackgroundColor(cSurface);
 
-        ListView list = new ListView(this);
+        ListView list = (ListView) getLayoutInflater().inflate(R.layout.card_list, listWrap, false);
         list.setDivider(new ColorDrawable(Color.TRANSPARENT));
         list.setDividerHeight(cardGap);
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         list.setBackgroundColor(Color.TRANSPARENT);
-        list.setClipToPadding(false);
         list.setPadding(d(16), listTop, d(16), d(16));
-        list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
-        list.setVerticalScrollBarEnabled(false);
         adapter = new AppAdapter();
         list.setAdapter(adapter);
         listView = list;
@@ -314,34 +240,7 @@ public class MainActivity extends Activity {
         root.addView(listWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // edge-to-edge 适配：横竖屏都处理状态栏、导航栏、刘海/挖孔与输入法
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top;
-            int bottom;
-            int left;
-            int right;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars()
-                                | WindowInsets.Type.displayCutout()
-                                | WindowInsets.Type.ime());
-                top = bars.top;
-                bottom = bars.bottom;
-                left = bars.left;
-                right = bars.right;
-            } else {
-                top = insets.getSystemWindowInsetTop();
-                bottom = insets.getSystemWindowInsetBottom();
-                left = insets.getSystemWindowInsetLeft();
-                right = insets.getSystemWindowInsetRight();
-            }
-            // 横屏时挖孔在左右两侧，用根布局 padding 让标题、搜索框、列表一起避开
-            root.setPadding(left, 0, right, 0);
-            // 状态栏区域只保留背景色，标题下移，不出现任何内容
-            topBar.setPaddingRelative(d(20), d(8) + top, d(12), d(8));
-            listView.setPadding(d(16), listTop, d(16), d(16) + bottom);
-            return insets;
-        });
+        EdgeToEdge.apply(getWindow(), root, list, emptyView);
 
         return root;
     }
@@ -407,55 +306,8 @@ public class MainActivity extends Activity {
                 .start();
     }
 
-    /** 48dp 触控区内绘制 40dp 圆钮。刷新常亮，系统应用按钮随筛选状态变色。 */
-    private ImageView iconButton(int resId, String description, boolean filled) {
-        ImageView button = new ImageView(this);
-        button.setContentDescription(description);
-        button.setImageResource(resId);
-        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int[][] states = {
-                {android.R.attr.state_pressed},
-                {android.R.attr.state_selected},
-                {}
-        };
-        int active = getColor(R.color.toggle_active);
-        int onActive = getColor(R.color.on_toggle_active);
-        button.setImageTintList(new ColorStateList(states,
-                new int[]{onActive, onActive, filled ? onActive : cOnSurfaceVariant}));
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(new ColorStateList(states,
-                new int[]{active, active, filled ? active : cSurfaceContainerHighest}));
-        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x24FFFFFF), circle, null);
-        button.setBackground(new InsetDrawable(ripple, d(4)));
-        button.setPadding(d(14), d(14), d(14), d(14));
-        return button;
-    }
-
     private LinearLayout.LayoutParams iconLp() {
         return new LinearLayout.LayoutParams(d(48), d(48));
-    }
-
-    /** 展示最近保存的日志，最新的在最上方。 */
-    private void showLogs() {
-        List<Config.LogEntry> logs = Config.loadLogs(this);
-        StringBuilder sb = new StringBuilder();
-        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault());
-        for (int i = logs.size() - 1; i >= 0; i--) {
-            Config.LogEntry e = logs.get(i);
-            if (sb.length() > 0) {
-                sb.append('\n');
-            }
-            sb.append(fmt.format(new Date(e.time))).append(' ').append(e.msg);
-        }
-        if (sb.length() == 0) {
-            sb.append("暂无日志");
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("日志")
-                .setMessage(sb.toString())
-                .setPositiveButton("关闭", null)
-                .show();
     }
 
     /** 按比例把 overlay 混入 color */

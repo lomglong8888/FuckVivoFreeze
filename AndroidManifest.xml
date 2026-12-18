@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.trae.fuckvivofreeze"
-    android:versionCode="5"
-    android:versionName="2.3">
+    android:versionCode="10"
+    android:versionName="2.8">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
 
@@ -27,6 +27,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".LogActivity" android:exported="false" android:label="运行日志"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 只读配置通道：system_server 侧模块从这里读取受保护列表 -->
         <provider
