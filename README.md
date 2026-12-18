@@ -4,7 +4,7 @@
 
 - 包名：`com.trae.fuckvivofreeze`
 - 显示名称：`FuckVivoFreeze`
-- 版本：2.0（versionCode 2）
+- 版本：2.3（versionCode 5）
 - minSdk 29 / targetSdk 37
 - 作用域：`system`（system_server）
 
@@ -19,6 +19,7 @@
 - **只影响勾选的应用**：未勾选的应用依旧会被 vivo 正常冻结
 - **默认不保护任何应用**：首次安装列表为空，所有保护对象都由你自行勾选
 - 勾选/取消应用**立即生效，无需重启**；只有模块 APK 本身更新后才需要重启（system_server 只在开机时注入模块）
+- **运行日志**：顶栏日志按钮查看模块拦截记录（如跳过冻结的包名、hook 安装状态），自动保存最近 100 条
 
 ## 实现方法
 
@@ -76,7 +77,7 @@ FuckVivoFreeze/
     ModernEntry.java                  # modern 模块入口，三层 hook + 配置同步
     MainActivity.java                 # 勾选界面（纯平台控件，无 AndroidX）
     Config.java                       # device-protected 存储
-    ConfigProvider.java               # 只读配置 Provider
+    ConfigProvider.java               # 配置/日志跨进程 Provider
   res/values/colors.xml               # 浅色配色
   res/values/styles.xml               # 浅色主题
   res/values-night/colors.xml         # 深色配色

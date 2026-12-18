@@ -1,5 +1,6 @@
 package com.trae.fuckvivofreeze;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.database.Cursor;
@@ -11,6 +12,7 @@ import android.util.Log;
 import java.io.FileInputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -34,23 +36,103 @@ public class ModernEntry extends XposedModule {
     private static final String TAG = "FuckVivoFreeze";
     private static final Uri URI_TARGETS =
             Uri.parse("content://com.trae.fuckvivofreeze.config/targets");
+    private static final Uri URI_LOGS =
+            Uri.parse("content://com.trae.fuckvivofreeze.config/logs");
 
     /** 启动后 2 分钟内快速轮询（等待解锁 / provider 可用），之后降频 */
     private static final long FAST_POLL_MS = 5000L;
     private static final long SLOW_POLL_MS = 60000L;
     private static final int FAST_POLLS = 24;
 
+    private static final int MAX_PENDING_LOGS = 100;
+
     private volatile Set<String> targets = Collections.emptySet();
     private volatile Context sysCtx;
+    private final ArrayDeque<PendingLog> pendingLogs = new ArrayDeque<>();
+    private Handler logHandler;
 
     @Override
     public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
         ClassLoader cl = param.getClassLoader();
-        log(Log.INFO, TAG, "system_server starting");
+        HandlerThread logThread = new HandlerThread("fvf-log");
+        logThread.start();
+        logHandler = new Handler(logThread.getLooper());
+        moduleLog(Log.INFO, TAG, "system_server starting");
         hookFreezerManager(cl);
         hookFreezeRecord(cl);
         hookProcessSetFrozen(cl);
         startConfigSync();
+    }
+
+    // ------------------------------------------------------------ 日志
+
+    private static final class PendingLog {
+        final long time = System.currentTimeMillis();
+        final String msg;
+
+        PendingLog(String msg) {
+            this.msg = msg;
+        }
+    }
+
+    private void moduleLog(int priority, String tag, String msg) {
+        super.log(priority, tag, msg);
+        recordLog(msg);
+    }
+
+    private void moduleLog(int priority, String tag, String msg, Throwable tr) {
+        super.log(priority, tag, msg, tr);
+        recordLog(tr == null ? msg : msg + ": " + tr);
+    }
+
+    /** 只入队，不在冻结调用链上做 Binder 调用；由 fvf-log 线程写入 App 侧日志存储。 */
+    private void recordLog(String msg) {
+        if (msg == null || msg.isEmpty()) {
+            return;
+        }
+        synchronized (pendingLogs) {
+            while (pendingLogs.size() >= MAX_PENDING_LOGS) {
+                pendingLogs.pollFirst();
+            }
+            pendingLogs.addLast(new PendingLog(msg));
+        }
+        Handler handler = logHandler;
+        if (handler != null) {
+            handler.post(this::flushLogs);
+        }
+    }
+
+    private void flushLogs() {
+        Context ctx = sysCtx;
+        if (ctx == null) {
+            return;
+        }
+        while (true) {
+            PendingLog item;
+            synchronized (pendingLogs) {
+                item = pendingLogs.pollFirst();
+            }
+            if (item == null) {
+                return;
+            }
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put("time", item.time);
+                cv.put("msg", item.msg);
+                ctx.getContentResolver().insert(URI_LOGS, cv);
+            } catch (Throwable t) {
+                super.log(Log.WARN, TAG, "write log failed", t);
+                synchronized (pendingLogs) {
+                    if (pendingLogs.size() < MAX_PENDING_LOGS) {
+                        pendingLogs.addFirst(item);
+                    }
+                }
+                if (logHandler != null) {
+                    logHandler.postDelayed(this::flushLogs, 30000L);
+                }
+                return;
+            }
+        }
     }
 
     // ------------------------------------------------------------ 配置同步
@@ -70,10 +152,30 @@ public class ModernEntry extends XposedModule {
                 ctx = systemContext();
             }
             if (ctx == null) {
-                log(Log.WARN, TAG, "system context unavailable, config sync disabled");
+                moduleLog(Log.WARN, TAG, "system context unavailable, config sync disabled");
                 return;
             }
             sysCtx = ctx;
+            if (logHandler != null) {
+                logHandler.post(this::flushLogs);
+            }
+            // 刚开机时 ActivityManager / ContentService 尚未就绪，等待配置 Provider 可访问后再注册观察者
+            boolean ready = false;
+            for (int i = 0; i < 120 && !ready; i++) {
+                try (Cursor c = ctx.getContentResolver().query(URI_TARGETS, null, null, null, null)) {
+                    ready = c != null;
+                } catch (Throwable ignored) {
+                }
+                if (!ready) {
+                    try {
+                        Thread.sleep(1000L);
+                    } catch (InterruptedException ignored) {
+                    }
+                }
+            }
+            if (!ready) {
+                moduleLog(Log.WARN, TAG, "config provider not ready, will keep polling");
+            }
             try {
                 ctx.getContentResolver().registerContentObserver(URI_TARGETS, true,
                         new ContentObserver(handler) {
@@ -83,7 +185,7 @@ public class ModernEntry extends XposedModule {
                             }
                         });
             } catch (Throwable t) {
-                log(Log.WARN, TAG, "register config observer failed", t);
+                moduleLog(Log.WARN, TAG, "register config observer failed", t);
             }
             int round = 0;
             while (true) {
@@ -113,9 +215,13 @@ public class ModernEntry extends XposedModule {
                     set.add(pkg);
                 }
             }
-            targets = Collections.unmodifiableSet(set);
+            Set<String> loaded = Collections.unmodifiableSet(set);
+            if (!loaded.equals(targets)) {
+                targets = loaded;
+                moduleLog(Log.INFO, TAG, "targets loaded: " + loaded);
+            }
         } catch (Throwable t) {
-            log(Log.WARN, TAG, "load targets failed", t);
+            moduleLog(Log.WARN, TAG, "load targets failed", t);
         }
     }
 
@@ -156,17 +262,17 @@ public class ModernEntry extends XposedModule {
                 try {
                     String hit = protectedPkgOfInfo(chain.getArg(0));
                     if (hit != null) {
-                        log(Log.INFO, TAG, "skip FreezerManager.freezeProcess for " + hit);
+                        moduleLog(Log.INFO, TAG, "skip FreezerManager.freezeProcess for " + hit);
                         return null; // void 方法：直接跳过，不冻结
                     }
                 } catch (Throwable t) {
-                    log(Log.ERROR, TAG, "check ProcessInfo failed", t);
+                    moduleLog(Log.ERROR, TAG, "check ProcessInfo failed", t);
                 }
                 return chain.proceed();
             });
-            log(Log.INFO, TAG, "hooked FreezerManager.freezeProcess");
+            moduleLog(Log.INFO, TAG, "hooked FreezerManager.freezeProcess");
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "hook FreezerManager.freezeProcess failed", t);
+            moduleLog(Log.ERROR, TAG, "hook FreezerManager.freezeProcess failed", t);
         }
     }
 
@@ -181,17 +287,17 @@ public class ModernEntry extends XposedModule {
                 try {
                     String pkg = basePkg(readStringField(chain.getThisObject(), "pkgName"));
                     if (pkg != null && targets.contains(pkg)) {
-                        log(Log.INFO, TAG, "skip FreezeRecord.doFreeze for " + pkg);
+                        moduleLog(Log.INFO, TAG, "skip FreezeRecord.doFreeze for " + pkg);
                         return Boolean.FALSE;
                     }
                 } catch (Throwable t) {
-                    log(Log.ERROR, TAG, "check FreezeRecord failed", t);
+                    moduleLog(Log.ERROR, TAG, "check FreezeRecord failed", t);
                 }
                 return chain.proceed();
             });
-            log(Log.INFO, TAG, "hooked FreezeRecord.doFreeze");
+            moduleLog(Log.INFO, TAG, "hooked FreezeRecord.doFreeze");
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "hook FreezeRecord.doFreeze failed", t);
+            moduleLog(Log.ERROR, TAG, "hook FreezeRecord.doFreeze failed", t);
         }
     }
 
@@ -220,25 +326,25 @@ public class ModernEntry extends XposedModule {
                             if (frozen && pid > 0) {
                                 String pkg = basePkg(readCmdline(pid));
                                 if (pkg != null && targets.contains(pkg)) {
-                                    log(Log.INFO, TAG,
+                                    moduleLog(Log.INFO, TAG,
                                             "skip Process.setProcessFrozen, pid=" + pid + " pkg=" + pkg);
                                     Class<?> rt = ((Method) chain.getExecutable()).getReturnType();
                                     return rt == boolean.class ? Boolean.TRUE : null;
                                 }
                             }
                         } catch (Throwable t) {
-                            log(Log.ERROR, TAG, "check setProcessFrozen args failed", t);
+                            moduleLog(Log.ERROR, TAG, "check setProcessFrozen args failed", t);
                         }
                         return chain.proceed();
                     });
                     count++;
                 } catch (Throwable t) {
-                    log(Log.WARN, TAG, "hook setProcessFrozen overload failed: " + m, t);
+                    moduleLog(Log.WARN, TAG, "hook setProcessFrozen overload failed: " + m, t);
                 }
             }
-            log(Log.INFO, TAG, "Process.setProcessFrozen hooks installed: " + count);
+            moduleLog(Log.INFO, TAG, "Process.setProcessFrozen hooks installed: " + count);
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "hook Process.setProcessFrozen failed", t);
+            moduleLog(Log.ERROR, TAG, "hook Process.setProcessFrozen failed", t);
         }
     }
 

@@ -3,8 +3,13 @@ package com.trae.fuckvivofreeze;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -16,8 +21,20 @@ final class Config {
     static final String PREFS = "fuckvivofreeze";
     static final String KEY_TARGETS = "targets";
     static final String KEY_CONFIGURED = "configured";
+    static final String KEY_LOGS = "logs";
+    static final int MAX_LOGS = 100;
 
     private Config() {
+    }
+
+    static final class LogEntry {
+        final long time;
+        final String msg;
+
+        LogEntry(long time, String msg) {
+            this.time = time;
+            this.msg = msg;
+        }
     }
 
     private static SharedPreferences sp(Context c) {
@@ -39,5 +56,48 @@ final class Config {
                 .putBoolean(KEY_CONFIGURED, true)
                 .putStringSet(KEY_TARGETS, new LinkedHashSet<>(targets))
                 .commit();
+    }
+
+    /** 按时间顺序返回已保存的日志（最旧在前）。 */
+    static List<LogEntry> loadLogs(Context c) {
+        List<LogEntry> out = new ArrayList<>();
+        String raw = sp(c).getString(KEY_LOGS, null);
+        if (raw == null || raw.isEmpty()) {
+            return out;
+        }
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) {
+                    out.add(new LogEntry(o.optLong("time"), o.optString("msg")));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /** 追加一条日志，只保留最近 MAX_LOGS 条。 */
+    static synchronized void appendLog(Context c, long time, String msg) {
+        if (msg == null || msg.isEmpty()) {
+            return;
+        }
+        List<LogEntry> logs = loadLogs(c);
+        logs.add(new LogEntry(time, msg));
+        while (logs.size() > MAX_LOGS) {
+            logs.remove(0);
+        }
+        JSONArray arr = new JSONArray();
+        try {
+            for (LogEntry e : logs) {
+                JSONObject o = new JSONObject();
+                o.put("time", e.time);
+                o.put("msg", e.msg);
+                arr.put(o);
+            }
+        } catch (Throwable ignored) {
+        }
+        sp(c).edit().putString(KEY_LOGS, arr.toString()).commit();
     }
 }

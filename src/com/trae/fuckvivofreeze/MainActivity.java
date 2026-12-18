@@ -1,6 +1,7 @@
 package com.trae.fuckvivofreeze;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Path;
@@ -49,8 +50,10 @@ import android.widget.ProgressBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -181,6 +184,10 @@ public class MainActivity extends Activity {
         title.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         topBar.addView(title);
+
+        ImageView logButton = iconButton(R.drawable.ic_log, "查看日志", false);
+        logButton.setOnClickListener(v -> showLogs());
+        topBar.addView(logButton, iconLp());
 
         ImageView sysToggle = iconButton(R.drawable.ic_android, "显示系统应用", false);
         sysToggle.setSelected(showSystem);
@@ -427,6 +434,28 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams iconLp() {
         return new LinearLayout.LayoutParams(d(48), d(48));
+    }
+
+    /** 展示最近保存的日志，最新的在最上方。 */
+    private void showLogs() {
+        List<Config.LogEntry> logs = Config.loadLogs(this);
+        StringBuilder sb = new StringBuilder();
+        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault());
+        for (int i = logs.size() - 1; i >= 0; i--) {
+            Config.LogEntry e = logs.get(i);
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(fmt.format(new Date(e.time))).append(' ').append(e.msg);
+        }
+        if (sb.length() == 0) {
+            sb.append("暂无日志");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("日志")
+                .setMessage(sb.toString())
+                .setPositiveButton("关闭", null)
+                .show();
     }
 
     /** 按比例把 overlay 混入 color */
