@@ -1,5 +1,6 @@
 package com.trae.fuckvivofreeze;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -18,6 +19,8 @@ import android.widget.ImageView;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.animation.PathInterpolator;
 import android.widget.BaseAdapter;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -33,10 +36,12 @@ import java.util.Locale;
 
 public final class LogActivity extends Activity {
     private static final class Line {
+        final long time;
         final String timestamp;
         final String message;
 
-        Line(String timestamp, String message) {
+        Line(long time, String timestamp, String message) {
+            this.time = time;
             this.timestamp = timestamp;
             this.message = message;
         }
@@ -49,12 +54,15 @@ public final class LogActivity extends Activity {
     private final List<Line> lines = new ArrayList<>();
     private final Rows rows = new Rows();
     private final List<Line> all = new ArrayList<>();
+    private final PathInterpolator ease = new PathInterpolator(.2f, 0f, 0f, 1f);
+    private int pendingInserts;
+    private final ViewTreeObserver.OnPreDrawListener enterCards = this::animateInserts;
     private TextView empty;
     private EditText filter;
     private ListView list;
     private ImageView copy, share, clear;
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (prefs, key) -> {
-        if (Config.KEY_LOGS.equals(key)) refresh();
+        if (Config.KEY_LOGS.equals(key)) refresh(true);
     };
 
     @Override protected void onCreate(Bundle state) {
@@ -114,7 +122,7 @@ public final class LogActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
-                applyFilter(true);
+                applyFilter(true, 0);
             }
         });
         EdgeToEdge.apply(getWindow(), root, list, empty);
@@ -124,48 +132,102 @@ public final class LogActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         Config.sp(this).registerOnSharedPreferenceChangeListener(changes);
-        refresh();
+        refresh(false);
     }
 
     @Override protected void onStop() {
         Config.sp(this).unregisterOnSharedPreferenceChangeListener(changes);
+        cancelPendingInserts();
         super.onStop();
     }
 
-    private void refresh() {
-        List<Config.LogEntry> logs = Config.loadLogs(this);
-        SimpleDateFormat format = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT);
-        all.clear();
-        for (int i = logs.size() - 1; i >= 0; i--) {
-            Config.LogEntry entry = logs.get(i);
-            all.add(new Line(format.format(new Date(entry.time)), entry.msg));
+    // 日志按时间顺序追加，达到上限后从最旧端裁剪。复用重叠部分以保留列表锚点。
+    private int countNewLogs(List<Config.LogEntry> logs) {
+        outer: for (int added = Math.max(0, logs.size() - all.size()); added < logs.size(); added++) {
+            for (int i = 0; i < logs.size() - added; i++) {
+                Config.LogEntry entry = logs.get(logs.size() - 1 - added - i);
+                Line old = all.get(i);
+                if (old.time != entry.time || !old.message.equals(entry.msg)) continue outer;
+            }
+            return added;
         }
-        applyFilter(false);
+        return logs.size();
     }
 
-    private void applyFilter(boolean queryChanged) {
+    private void refresh(boolean live) {
+        List<Config.LogEntry> logs = Config.loadLogs(this);
+        int added = countNewLogs(logs);
+        all.subList(logs.size() - added, all.size()).clear();
+        SimpleDateFormat format = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT);
+        for (int i = logs.size() - added; i < logs.size(); i++) {
+            Config.LogEntry entry = logs.get(i);
+            all.add(0, new Line(entry.time, format.format(new Date(entry.time)), entry.msg));
+        }
+        applyFilter(false, live ? added : 0);
+    }
+
+    private void applyFilter(boolean queryChanged, int added) {
         int first = list.getFirstVisiblePosition();
-        Line anchor = first > 0 && first < lines.size() ? lines.get(first) : null;
         int offset = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop() - list.getPaddingTop();
+        boolean atTop = first == 0 && offset >= 0;
+        Line anchor = !atTop && first >= 0 && first < lines.size() ? lines.get(first) : null;
         String query = filter.getText().toString().trim().toLowerCase(Locale.ROOT);
+        int inserted = 0;
         lines.clear();
-        for (Line line : all) {
+        for (int i = 0; i < all.size(); i++) {
+            Line line = all.get(i);
             if (query.isEmpty() || line.toString().toLowerCase(Locale.ROOT).contains(query)) {
+                if (i < added) inserted++;
                 lines.add(line);
             }
+        }
+        if (queryChanged || lines.isEmpty() || !atTop) {
+            cancelPendingInserts();
+        } else if (inserted > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            // 同一帧内可能收到多次通知，等列表布局完成后只处理可见卡片。
+            if (pendingInserts == 0) list.getViewTreeObserver().addOnPreDrawListener(enterCards);
+            pendingInserts += inserted;
         }
         rows.notifyDataSetChanged();
         if (queryChanged) {
             list.setSelection(0);
         } else if (anchor != null) {
-            int index = first;
-            while (index < lines.size() && !lines.get(index).toString().equals(anchor.toString())) index++;
-            if (index < lines.size() && index != first) list.setSelectionFromTop(index, offset);
+            int index = lines.indexOf(anchor);
+            if (index >= 0 && index != first) list.setSelectionFromTop(index, offset);
         }
         empty.setText(all.isEmpty() ? "暂无运行日志" : "没有匹配的日志");
         setAvailable(copy, !lines.isEmpty());
         setAvailable(share, !lines.isEmpty());
         setAvailable(clear, !all.isEmpty());
+    }
+
+    private void cancelPendingInserts() {
+        if (pendingInserts == 0) return;
+        list.getViewTreeObserver().removeOnPreDrawListener(enterCards);
+        pendingInserts = 0;
+    }
+
+    private boolean animateInserts() {
+        int count = Math.min(pendingInserts, list.getChildCount());
+        cancelPendingInserts();
+        if (count == 0 || list.getFirstVisiblePosition() != 0) return true;
+        int shift = list.getChildAt(count - 1).getBottom() + list.getDividerHeight()
+                - list.getChildAt(0).getTop();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (i < count) {
+                row.setAlpha(0f);
+                row.setScaleX(.97f);
+                row.setScaleY(.97f);
+                row.setTranslationY(-dp(8));
+                row.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
+                        .setStartDelay(Math.min(i, 3) * 24L).setDuration(250).setInterpolator(ease).start();
+            } else {
+                row.setTranslationY(-shift);
+                row.animate().translationY(0).setStartDelay(0).setDuration(250).setInterpolator(ease).start();
+            }
+        }
+        return true;
     }
 
     private void setAvailable(View button, boolean enabled) {
@@ -224,6 +286,13 @@ public final class LogActivity extends Activity {
                 time.setPadding(0, 0, 0, dp(4));
                 row.addView(time);
                 row.addView(label("", 15, R.color.on_surface));
+            }
+            if (recycled != null) {
+                row.animate().cancel();
+                row.setAlpha(1f);
+                row.setScaleX(1f);
+                row.setScaleY(1f);
+                row.setTranslationY(0);
             }
             Line line = getItem(position);
             ((TextView) row.getChildAt(0)).setText(line.timestamp);

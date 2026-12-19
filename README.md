@@ -4,7 +4,7 @@
 
 - 包名：`com.trae.fuckvivofreeze`
 - 显示名称：`FuckVivoFreeze`
-- 版本：2.8（versionCode 10）
+- 版本：2.9（versionCode 11）
 - minSdk 29 / targetSdk 37
 - 作用域：`system`（system_server）
 
